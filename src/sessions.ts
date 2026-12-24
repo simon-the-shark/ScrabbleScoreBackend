@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import postgres from 'postgres'
 import { z } from 'zod'
 import { sessions } from './db/schema.ts'
+import { languageSchema } from './dictionaries.ts'
 
 // No 0/O, 1/I/L - codes are read out loud and retyped.
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
@@ -36,6 +37,8 @@ export const moveSchema = z.object({
 
 export const createSchema = z
   .object({
+    /** Decides about letters and points. Older apps know only Polish. */
+    language: languageSchema.default('pl'),
     /** `points` already include `moves`. */
     players: z
       .array(z.object({ name: text.trim().min(1).max(256), points }))
@@ -64,6 +67,7 @@ export class SessionError extends Error {
 
 const columns = {
   code: sessions.code,
+  language: sessions.language,
   version: sessions.version,
   finished: sessions.finished,
   players: sessions.players,

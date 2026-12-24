@@ -7,7 +7,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import type { WSContext } from 'hono/ws'
 import { z } from 'zod'
-import { DICTIONARY, openDictionary } from './dictionary.ts'
+import { DICTIONARIES, languageSchema, openDictionaries } from './dictionaries.ts'
 import {
   codeSchema,
   createSchema,
@@ -29,7 +29,7 @@ const codeParam = validate('param', z.object({ code: codeSchema }))
 const moveParam = validate('param', z.object({ code: codeSchema, id: z.uuid() }))
 
 export async function createApp({ dataDir, databaseUrl }: { dataDir: string; databaseUrl: string }) {
-  const dictionary = openDictionary(dataDir)
+  const dictionaries = openDictionaries(dataDir)
   const sockets = new Map<string, Set<WSContext>>()
   const sessions = await SessionStore.open(databaseUrl, (session) => {
     const message = JSON.stringify(session)
@@ -46,14 +46,24 @@ export async function createApp({ dataDir, databaseUrl }: { dataDir: string; dat
     return c.json({ error: 'Internal server error' }, 500)
   })
 
-  // Same contract as the old Flask backend.
-  app.get('/api/v0/sjp/:word', (c) =>
-    c.json({ approved: dictionary.has(c.req.param('word').toLowerCase()) }),
-  )
   app.get(
-    `/download/${DICTIONARY}.zip`,
-    serveStatic({ root: dataDir, rewriteRequestPath: () => `${DICTIONARY}.zip` }),
+    '/api/v1/dictionaries/:language/:word',
+    validate('param', z.object({ language: languageSchema, word: z.string() })),
+    (c) => {
+      const { language, word } = c.req.valid('param')
+      return c.json({ approved: dictionaries[language].has(word) })
+    },
   )
+  // Used by the app before it learned other languages.
+  app.get('/api/v0/sjp/:word', (c) =>
+    c.json({ approved: dictionaries.pl.has(c.req.param('word')) }),
+  )
+  for (const name of Object.values(DICTIONARIES)) {
+    app.get(
+      `/download/${name}.zip`,
+      serveStatic({ root: dataDir, rewriteRequestPath: () => `${name}.zip` }),
+    )
+  }
 
   // Shared games. Knowing the code is all it takes to take part.
   const api = new Hono()

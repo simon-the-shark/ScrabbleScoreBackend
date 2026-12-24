@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "language" text DEFAULT 'pl' NOT NULL;

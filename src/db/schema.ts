@@ -1,10 +1,12 @@
 import { boolean, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import type { Language } from '../dictionaries.ts'
 import type { Move, Player } from '../sessions.ts'
 
 export const sessions = pgTable(
   'sessions',
   {
     code: text().primaryKey(),
+    language: text().$type<Language>().notNull().default('pl'),
     /** Grows with every change; clients drop states older than the one they have. */
     version: integer().notNull().default(1),
     finished: boolean().notNull().default(false),

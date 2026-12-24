@@ -1,16 +1,17 @@
 # ScrabbleScore backend
 
-[Hono](https://hono.dev) on Node, with requests validated by Zod, shared games kept in Postgres (through Drizzle) and the dictionary read from a SQLite file (the same one the app downloads for offline use). Serves the [ScrabbleScoreMobile](https://github.com/simon-the-shark/ScrabbleScoreMobile) app.
+[Hono](https://hono.dev) on Node, with requests validated by Zod, shared games kept in Postgres (through Drizzle) and dictionaries read from SQLite files (the same ones the app downloads for offline use). Serves the [ScrabbleScoreMobile](https://github.com/simon-the-shark/ScrabbleScoreMobile) app.
 
-The dictionary is a snapshot of https://sjp.pl/sl/growy/ from July 2020, kept in `dbs/` with Git LFS. `npm run dict` downloads it from this repository's `master` branch, so Git LFS is not needed locally.
+Games can be played in Polish (`pl`), English (`en`), German (`de`), Dutch (`nl`), Norwegian (`nb`), Swedish (`sv`) and Catalan (`ca`). `npm run dict` prepares a dictionary for each of them, see [words/README.md](words/README.md) for their sources and licenses. File names are listed in `src/dictionaries.ts` and have to match the app.
 
 ## API
 
 | | |
 |---|---|
-| `GET /api/v0/sjp/:word` | `{ "approved": boolean }` |
-| `GET /download/sjp-20200717.zip` | zipped SQLite dictionary |
-| `POST /api/v1/sessions` | share a game: `{ players: [{ name, points }], moves? }` |
+| `GET /api/v1/dictionaries/:language/:word` | `{ "approved": boolean }` |
+| `GET /api/v0/sjp/:word` | the same for Polish, used by older apps |
+| `GET /download/:dictionary.zip` | zipped SQLite dictionary, e.g. `en-20261224.zip` |
+| `POST /api/v1/sessions` | share a game: `{ language?, players: [{ name, points }], moves? }`, in Polish by default |
 | `GET /api/v1/sessions/:code` | current state |
 | `POST /api/v1/sessions/:code/moves` | `{ id: uuid, player: 1-4, points, word? }`, safe to retry with the same `id` |
 | `DELETE /api/v1/sessions/:code/moves/:id` | undo the latest move |
@@ -32,4 +33,4 @@ The schema lives in `src/db/schema.ts`. After changing it run `npm run db:genera
 
 ## Deployment
 
-Build the `Dockerfile` and set `DATABASE_URL`; migrations run on start. Run a single instance, as connected phones are tracked in memory. Optional environment: `PORT` (8787), `DATA_DIR` (dictionary).
+Build the `Dockerfile` and set `DATABASE_URL`; migrations run on start. Run a single instance, as connected phones are tracked in memory. Optional environment: `PORT` (8787), `DATA_DIR` (dictionaries).

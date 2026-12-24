@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,21 +12,27 @@ import { after, before, test } from 'node:test'
 import postgres from 'postgres'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createApp } from '../src/app.ts'
+import { DICTIONARIES } from '../src/dictionaries.ts'
 import type { Session } from '../src/sessions.ts'
+import { zipFile } from '../scripts/zip.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (!databaseUrl) throw new Error('Tests need a Postgres, set DATABASE_URL')
 
 const dataDir = mkdtempSync(join(tmpdir(), 'scrabble-'))
+const WORDS: Record<string, string[]> = { pl: ['kot', 'żółć'], en: ['cat'], ca: ['col·legi'] }
 let server: ReturnType<typeof serve>
 let sessions: Awaited<ReturnType<typeof createApp>>['sessions']
 let base: string
 
 before(async () => {
-  const db = new DatabaseSync(join(dataDir, 'sjp-20200717.db'))
-  db.exec("CREATE TABLE words (word CHAR(15) NOT NULL PRIMARY KEY); INSERT INTO words VALUES ('kot'), ('żółć')")
-  db.close()
-  writeFileSync(join(dataDir, 'sjp-20200717.zip'), 'zip!')
+  for (const [language, name] of Object.entries(DICTIONARIES)) {
+    const db = new DatabaseSync(join(dataDir, `${name}.db`))
+    db.exec('CREATE TABLE words (word TEXT PRIMARY KEY)')
+    for (const word of WORDS[language] ?? []) db.prepare('INSERT INTO words VALUES (?)').run(word)
+    db.close()
+    writeFileSync(join(dataDir, `${name}.zip`), `zip of ${language}`)
+  }
   const created = await createApp({ dataDir, databaseUrl })
   sessions = created.sessions
   server = serve({
@@ -57,6 +64,18 @@ const create = async () => (await request('POST', '/api/v1/sessions', { players 
 const move = (player: number, points: number) => ({ id: randomUUID(), player, points, word: 'kot' })
 const scores = (s: Session) => s.players.map((p) => p.points)
 
+test('every language has its own dictionary', async () => {
+  const check = async (language: string, word: string) => {
+    const path = `/api/v1/dictionaries/${language}/${encodeURIComponent(word)}`
+    return (await fetch(base + path)).json()
+  }
+  assert.deepEqual(await check('en', 'cat'), { approved: true })
+  assert.deepEqual(await check('en', 'kot'), { approved: false })
+  assert.deepEqual(await check('pl', 'KOT'), { approved: true })
+  assert.deepEqual(await check('ca', 'col·legi'), { approved: true })
+  assert.equal((await fetch(`${base}/api/v1/dictionaries/xx/cat`)).status, 400)
+})
+
 test('dictionary keeps the old API', async () => {
   const check = async (word: string) =>
     (await fetch(`${base}/api/v0/sjp/${encodeURIComponent(word)}`)).json()
@@ -66,12 +85,29 @@ test('dictionary keeps the old API', async () => {
   assert.deepEqual(await check("' OR '1'='1"), { approved: false })
 })
 
-test('dictionary zip is served with its length', async () => {
-  const response = await fetch(`${base}/download/sjp-20200717.zip`)
-  assert.equal(response.status, 200)
-  assert.equal(response.headers.get('content-length'), '4')
-  assert.equal(await response.text(), 'zip!')
+test('dictionary zips are served with their length', async () => {
+  for (const [language, name] of Object.entries(DICTIONARIES)) {
+    const response = await fetch(`${base}/download/${name}.zip`)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-length'), '9')
+    assert.equal(await response.text(), `zip of ${language}`)
+  }
   assert.equal((await fetch(`${base}/download/sessions.db`)).status, 404)
+})
+
+test('session remembers its language', async () => {
+  const { body } = await request('POST', '/api/v1/sessions', { players, language: 'de' })
+  assert.equal(body.language, 'de')
+  assert.equal((await request('GET', `/api/v1/sessions/${body.code}`)).body.language, 'de')
+  assert.equal((await create()).language, 'pl')
+  assert.equal((await request('POST', '/api/v1/sessions', { players, language: 'xx' })).status, 400)
+})
+
+test('zip archives are readable', { skip: spawnSync('unzip').error && 'needs unzip' }, () => {
+  const path = join(dataDir, 'test.zip')
+  writeFileSync(path, zipFile('żółć.txt', Buffer.from('kot '.repeat(1000))))
+  assert.equal(spawnSync('unzip', ['-t', path]).status, 0)
+  assert.equal(String(spawnSync('unzip', ['-p', path]).stdout), 'kot '.repeat(1000))
 })
 
 test('moves are idempotent and only the latest one can be undone', async () => {
