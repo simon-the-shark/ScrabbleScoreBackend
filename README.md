@@ -1,10 +1,36 @@
+# ScrabbleScore backend
 
-# ScrabbleScore Backend
+[Hono](https://hono.dev) on Node, with requests validated by Zod and data kept in SQLite. Serves the [ScrabbleScoreMobile](https://github.com/simon-the-shark/ScrabbleScoreMobile) app: a dictionary of words allowed in Polish Scrabble and games shared between phones.
 
-Simple Python Flask application that hosts polish dictionary with words allowed in scrabble game. It has simple endpoint for checking words and one for downloading zipped database. 
+The dictionary is a snapshot of https://sjp.pl/sl/growy/ from July 2020, kept in `dbs/` with Git LFS. `npm run dict` downloads it from this repository's `master` branch, so Git LFS is not needed locally.
 
-Currently hosted on heroku.
+## Development
 
-Database is a snapshot of https://sjp.pl/slownik/growy/ taken at 23.07.2020
+```sh
+npm ci && npm run dict && npm run dev   # http://localhost:8787, Node >= 22.18
+npm test
+```
 
-Read more details about project in [ScrabbleScoreMobile repository](https://github.com/Simon-the-Shark/ScrabbleScoreMobile)
+## API
+
+| | |
+|---|---|
+| `GET /api/v0/sjp/:word` | `{ "approved": boolean }` |
+| `GET /download/sjp-20200717.zip` | zipped SQLite dictionary |
+| `POST /api/v1/sessions` | share a game: `{ players: [{ name, points }], moves? }` |
+| `GET /api/v1/sessions/:code` | current state |
+| `POST /api/v1/sessions/:code/moves` | `{ id: uuid, player: 1-4, points, word? }`, safe to retry with the same `id` |
+| `DELETE /api/v1/sessions/:code/moves/:id` | undo the latest move |
+| `POST /api/v1/sessions/:code/finish` | `{ adjustments: number[] }`, points for unused tiles |
+| `GET /api/v1/sessions/:code/ws` | WebSocket sending the state on connect and after every change |
+
+There are no accounts: whoever knows the code can edit the game. Games untouched for 30 days are deleted.
+
+## Deployment
+
+```sh
+docker build -t scrabble-score-backend .
+docker run -p 8787:8787 -v scrabble-sessions:/sessions scrabble-score-backend
+```
+
+Run a single instance, as connected phones are tracked in memory. Environment: `PORT` (8787), `DATA_DIR` (dictionary), `SESSIONS_DB`.
